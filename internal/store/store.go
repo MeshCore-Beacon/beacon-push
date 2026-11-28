@@ -123,6 +123,11 @@ var migrations = []string{
 	FROM handles;
 	DROP TABLE handles;
 	ALTER TABLE handles_new RENAME TO handles;`,
+	// An admin's per-address answer to "I need more servers". No row means the relay's default cap.
+	`CREATE TABLE email_limits (
+		email TEXT PRIMARY KEY,
+		max_servers INTEGER NOT NULL CHECK (max_servers > 0)
+	);`,
 }
 
 // Open opens (creating if needed) the database at path and brings its schema up to date.
@@ -244,14 +249,45 @@ func (s *Store) CountInstancesByEmail(ctx context.Context, email string) (int, e
 	return n, err
 }
 
-// CreateInstance inserts the server unless its email already holds max servers (ErrLimit), in one transaction so
-// two links clicked at once cannot both pass the check.
-func (s *Store) CreateInstance(ctx context.Context, i Instance, max int) error {
+// MaxServers is how many servers the email may register: its admin override, or def when it has none.
+func (s *Store) MaxServers(ctx context.Context, email string, def int) (int, error) {
+	return maxServers(ctx, s.db, email, def)
+}
+
+func maxServers(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, email string, def int) (int, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT max_servers FROM email_limits WHERE email = ?`, email).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return def, nil
+	}
+	return n, err
+}
+
+// SetMaxServers overrides how many servers the email may register. 0 removes the override.
+func (s *Store) SetMaxServers(ctx context.Context, email string, n int) error {
+	if n == 0 {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM email_limits WHERE email = ?`, email)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO email_limits (email, max_servers) VALUES (?, ?)
+		ON CONFLICT (email) DO UPDATE SET max_servers = excluded.max_servers`, email, n)
+	return err
+}
+
+// CreateInstance inserts the server unless its email already holds its cap of servers (ErrLimit): the email's
+// override, or def. One transaction, so two links clicked at once cannot both pass the check.
+func (s *Store) CreateInstance(ctx context.Context, i Instance, def int) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	max, err := maxServers(ctx, tx, i.Email, def)
+	if err != nil {
+		return err
+	}
 	var n int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM instances WHERE email = ?`, i.Email).Scan(&n); err != nil {
 		return err

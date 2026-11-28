@@ -42,6 +42,15 @@ func TestAdminCommands(t *testing.T) {
 	if out, err := run("set-quota", "inst_abc", "60", "2000"); err != nil || !strings.Contains(out, "custom tier, 60/min, 2000/day") {
 		t.Fatalf("set-quota: %v\n%s", err, out)
 	}
+	if out, err := run("set-servers", " OP@example.org ", "5"); err != nil || !strings.Contains(out, "op@example.org may register up to 5 servers") {
+		t.Fatalf("set-servers: %v\n%s", err, out)
+	}
+	if n, _ := st.MaxServers(ctx, "op@example.org", relay.MaxServersPerEmail); n != 5 {
+		t.Fatalf("cap %d", n)
+	}
+	if out, err := run("set-servers", "op@example.org", "0"); err != nil || !strings.Contains(out, "up to 2 servers") {
+		t.Fatalf("set-servers 0: %v\n%s", err, out)
+	}
 	if _, err := run("suspend", "inst_abc"); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +97,8 @@ func TestAdminCommands(t *testing.T) {
 	if _, err := run("delete", "inst_del"); err == nil || !strings.Contains(err.Error(), "no server inst_del") {
 		t.Fatalf("delete of unknown id: %v", err)
 	}
-	for _, bad := range [][]string{{"show"}, {"show", "inst_nope"}, {"set-quota", "inst_abc", "x", "1"}, {"delete"}, {"frobnicate"}} {
+	for _, bad := range [][]string{{"show"}, {"show", "inst_nope"}, {"set-quota", "inst_abc", "x", "1"}, {"set-servers", "op@example.org", "-1"},
+		{"set-servers", "inst_abc", "3"}, {"delete"}, {"frobnicate"}} {
 		if _, err := run(bad...); err == nil {
 			t.Errorf("%v accepted", bad)
 		}

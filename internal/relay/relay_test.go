@@ -306,6 +306,20 @@ func TestRegistrationRules(t *testing.T) {
 		t.Fatalf("third registration mail: %+v", msgs[len(msgs)-1])
 	}
 
+	// An admin override lifts the cap for that address, and the mail names the new number once it is reached.
+	if err := h.store.SetMaxServers(context.Background(), "op@example.org", 3); err != nil {
+		t.Fatal(err)
+	}
+	h.register("Three", "op@example.org", "")
+	if n, _ := h.store.CountInstancesByEmail(context.Background(), "op@example.org"); n != 3 {
+		t.Fatalf("servers after override: %d", n)
+	}
+	h.form("/register", h.nextIP(), registration("Four", "op@example.org", ""))
+	msgs = h.mail.Messages()
+	if last := msgs[len(msgs)-1].Text; !strings.Contains(last, "most servers allowed (3)") || linkRe.MatchString(last) {
+		t.Fatalf("fourth registration mail: %s", last)
+	}
+
 	// Per-IP limit, which mistakes do not use up.
 	for i := 0; i < 5; i++ {
 		h.form("/register", "198.51.100.7", registration("", "l@example.org", ""))

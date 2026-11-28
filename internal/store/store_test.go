@@ -77,6 +77,43 @@ func TestCreateInstanceLimitHoldsUnderRace(t *testing.T) {
 	}
 }
 
+func TestMaxServersOverride(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	if n, err := s.MaxServers(ctx, "op@x.org", 2); err != nil || n != 2 {
+		t.Fatalf("default: %d %v", n, err)
+	}
+	if err := s.SetMaxServers(ctx, "op@x.org", 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMaxServers(ctx, "op@x.org", 4); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.MaxServers(ctx, "op@x.org", 2); n != 4 {
+		t.Fatalf("override: %d", n)
+	}
+	for i := 0; i < 4; i++ {
+		if err := s.CreateInstance(ctx, inst("inst_"+string(rune('a'+i)), "op@x.org"), 2); err != nil {
+			t.Fatalf("server %d: %v", i+1, err)
+		}
+	}
+	if err := s.CreateInstance(ctx, inst("inst_e", "op@x.org"), 2); !errors.Is(err, ErrLimit) {
+		t.Fatalf("fifth server: %v", err)
+	}
+	// Another address keeps the default.
+	for i, want := range []error{nil, nil, ErrLimit} {
+		if err := s.CreateInstance(ctx, inst("inst_o"+string(rune('a'+i)), "other@x.org"), 2); !errors.Is(err, want) {
+			t.Fatalf("other %d: %v", i+1, err)
+		}
+	}
+	if err := s.SetMaxServers(ctx, "op@x.org", 0); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.MaxServers(ctx, "op@x.org", 2); n != 2 {
+		t.Fatalf("after clearing: %d", n)
+	}
+}
+
 func TestEmailTokenOnce(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()
@@ -436,6 +473,10 @@ func TestMigrationKeepsHandles(t *testing.T) {
 			r.handle, []byte("s-"+r.handle), r.platform, r.token, r.revoked); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// The later migrations run again on reopen, so what they create has to go too.
+	if _, err := db.ExecContext(ctx, `DROP TABLE email_limits`); err != nil {
+		t.Fatal(err)
 	}
 	s.Close()
 

@@ -227,10 +227,16 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		s.render(w, http.StatusInternalServerError, "register", pageData{Error: "Something went wrong. Try again later.", Form: form})
 		return
 	}
-	if n >= MaxServersPerEmail {
+	max, err := s.store.MaxServers(ctx, email, MaxServersPerEmail)
+	if err != nil {
+		s.log.Error("server cap not read", "component", "web", "err", err)
+		s.render(w, http.StatusInternalServerError, "register", pageData{Error: "Something went wrong. Try again later.", Form: form})
+		return
+	}
+	if n >= max {
 		s.sendMail(ctx, email, "Your Beacon push registration",
 			"Someone asked to register the Beacon server \""+name+"\" for push notifications with this address.\n\n"+
-				"This address already has the most servers allowed (2), so nothing was registered.\n"+
+				"This address already has the most servers allowed ("+strconv.Itoa(max)+"), so nothing was registered.\n"+
 				"If you need more, write to abuse@meshcorebeacon.ca.\n")
 		sent()
 		return
@@ -302,7 +308,7 @@ func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if errors.Is(err, store.ErrLimit) {
-		s.render(w, http.StatusConflict, "verify", pageData{Error: "This email address already has the most servers allowed (2)."})
+		s.render(w, http.StatusConflict, "verify", pageData{Error: "This email address already has the most servers allowed."})
 		return
 	}
 	if err != nil {

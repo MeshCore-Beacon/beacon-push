@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -25,6 +26,7 @@ const adminUsage = `usage: beacon-push admin <command>
   unsuspend <push id>                    let it send again
   ban <push id>                          stop it for good and refuse its email
   set-quota <push id> <per min> <per day>   override its limits; 0 0 restores its tier
+  set-servers <email> <count>            let the address register that many servers; 0 restores the default
   delete <push id>                       remove it, its devices and its history for good; its email is not banned
   backup <file>                          write a consistent copy of the database to a new file
 
@@ -87,6 +89,11 @@ func runAdmin(ctx context.Context, st *store.Store, args []string, out io.Writer
 		t := relay.TierFor(i)
 		fmt.Fprintf(out, "Push ID:   %s\nName:      %s\nEmail:     %s\nURL:       %s\nStatus:    %s\nTier:      %s (%d/min, %d/day)\n",
 			i.ID, i.Name, i.Email, dash(i.URL), i.Status, t.Name, t.PerMinute, t.PerDay)
+		if max, err := st.MaxServers(ctx, i.Email, relay.MaxServersPerEmail); err != nil {
+			return err
+		} else if max != relay.MaxServersPerEmail {
+			fmt.Fprintf(out, "Servers:   up to %d for this email\n", max)
+		}
 		fmt.Fprintf(out, "Domain:    %s\nDevices:   %d\nCreated:   %s from %s\nTerms:     version %d\n",
 			domainState(i), devices, stamp(i.CreatedAt), dash(i.CreatedIP), i.TermsVersion)
 		if len(usage) > 0 {
@@ -163,6 +170,28 @@ func runAdmin(ctx context.Context, st *store.Store, args []string, out io.Writer
 		}
 		t := relay.TierFor(i)
 		fmt.Fprintf(out, "%s: %s tier, %d/min, %d/day\n", i.ID, t.Name, t.PerMinute, t.PerDay)
+		return nil
+	case "set-servers":
+		if err := need(2); err != nil {
+			return err
+		}
+		email := strings.ToLower(strings.TrimSpace(args[1]))
+		n, err := strconv.Atoi(args[2])
+		if err != nil || n < 0 || !strings.Contains(email, "@") {
+			return errors.New("set-servers takes an email address and a whole number, 0 or more")
+		}
+		if err := st.SetMaxServers(ctx, email, n); err != nil {
+			return err
+		}
+		max, err := st.MaxServers(ctx, email, relay.MaxServersPerEmail)
+		if err != nil {
+			return err
+		}
+		have, err := st.CountInstancesByEmail(ctx, email)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s may register up to %d servers (has %d)\n", email, max, have)
 		return nil
 	}
 	return fmt.Errorf("unknown admin command %q\n\n%s", args[0], adminUsage)

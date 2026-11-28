@@ -39,7 +39,8 @@ Neither sees the other platform's traffic.
 ## Registering a server
 
 - A verified email address is always required. Each email can register up to
-  two servers. Disposable email domains are refused.
+  two servers; the operator can raise that for one address with
+  `admin set-servers`. Disposable email domains are refused.
 - A public URL is optional. If given, the relay checks it daily (see
   [Domain check](#domain-check)); a server that passes gets the higher tier.
 
@@ -246,6 +247,7 @@ docker exec beacon-push beacon-push admin suspend <push id>
 docker exec beacon-push beacon-push admin unsuspend <push id>
 docker exec beacon-push beacon-push admin ban <push id>
 docker exec beacon-push beacon-push admin set-quota <push id> <per minute> <per day>
+docker exec beacon-push beacon-push admin set-servers <email> <count>
 docker exec beacon-push beacon-push admin delete <push id>
 docker exec beacon-push beacon-push admin backup /data/backup.db
 ```

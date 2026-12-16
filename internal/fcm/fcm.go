@@ -206,9 +206,12 @@ func (f *FCM) requestToken(ctx context.Context) (string, time.Duration, error) {
 	return out.AccessToken, time.Duration(out.ExpiresIn) * time.Second, nil
 }
 
-func (f *FCM) forgetToken() {
+// A late 401 must not evict a token another send has already refreshed.
+func (f *FCM) forgetToken(stale string) {
 	f.mu.Lock()
-	f.access = ""
+	if f.access == stale {
+		f.access = ""
+	}
 	f.mu.Unlock()
 }
 
@@ -253,7 +256,7 @@ func (f *FCM) Send(ctx context.Context, m push.Message) error {
 		case resp.StatusCode == http.StatusOK:
 			return nil
 		case resp.StatusCode == http.StatusUnauthorized && attempt == 0:
-			f.forgetToken() // the cached access token went stale: get a new one once
+			f.forgetToken(access)
 			continue
 		}
 		code, status := errorCode(reply)

@@ -249,6 +249,30 @@ func TestFCMKeepsTheBackoff(t *testing.T) {
 	}
 }
 
+func TestFCMLateUnauthorizedKeepsNewToken(t *testing.T) {
+	f := newFCMServer(t)
+	client := f.fcm(nil)
+	f.sendReply = func(w http.ResponseWriter, hit int) {
+		if hit == 1 {
+			// Another send refreshed the token while this one was in flight.
+			client.mu.Lock()
+			client.access = "replacement"
+			client.mu.Unlock()
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}
+	if err := client.Send(context.Background(), sampleMsg); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.tokenHits != 1 || f.sendHits != 2 || f.lastAuth != "Bearer replacement" {
+		t.Fatalf("retry discarded the replacement (token requests %d, sends %d)", f.tokenHits, f.sendHits)
+	}
+}
+
 func TestFCMRetriesOnceAfterAStaleAccessToken(t *testing.T) {
 	f := newFCMServer(t)
 	f.sendReply = func(w http.ResponseWriter, hit int) {

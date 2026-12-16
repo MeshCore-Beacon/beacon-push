@@ -442,6 +442,7 @@ func TestMigrationKeepsHandles(t *testing.T) {
 	// Roll the schema back to the last version with fcm_token, as a database from before APNs would be.
 	db := s.DB()
 	for _, q := range []string{
+		`DROP INDEX IF EXISTS idx_usage_daily_day`,
 		`DROP TABLE handles`,
 		`CREATE TABLE handles (
 			handle TEXT PRIMARY KEY,
@@ -581,5 +582,30 @@ func TestInstancesByEmailAndSetSecret(t *testing.T) {
 	}
 	if err := s.SetSecret(ctx, "inst_zz", []byte("x")); err != ErrNotFound {
 		t.Fatalf("unknown server: %v", err)
+	}
+}
+
+func TestDailyUsageIndex(t *testing.T) {
+	s := open(t)
+	ctx := t.Context()
+	// Reopen the previous schema with two days of history.
+	for _, q := range []string{
+		`DROP INDEX IF EXISTS idx_usage_daily_day`,
+		`PRAGMA user_version = 5`,
+		`INSERT INTO usage_daily(instance_id, day, sent) VALUES ('a','2026-11-17',2),('b','2026-11-17',3),('a','2026-11-16',7)`,
+	} {
+		if _, err := s.DB().ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var column string
+	if err := s.DB().QueryRowContext(ctx, `SELECT name FROM pragma_index_info('idx_usage_daily_day') WHERE seqno=0`).Scan(&column); err != nil || column != "day" {
+		t.Fatalf("index starts with %q: %v", column, err)
+	}
+	if n, err := s.GlobalSentToday(ctx, t0); err != nil || n != 5 {
+		t.Fatalf("global sent today = %d: %v", n, err)
 	}
 }

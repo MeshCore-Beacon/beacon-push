@@ -128,6 +128,8 @@ var migrations = []string{
 		email TEXT PRIMARY KEY,
 		max_servers INTEGER NOT NULL CHECK (max_servers > 0)
 	);`,
+	// The global quota is summed on every reservation. The primary key starts with instance_id.
+	`CREATE INDEX idx_usage_daily_day ON usage_daily (day);`,
 }
 
 // Open opens (creating if needed) the database at path and brings its schema up to date.

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func open(t *testing.T) *Store {
+func open(t testing.TB) *Store {
 	t.Helper()
 	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
@@ -279,6 +279,66 @@ func TestReserveCountsPendingSends(t *testing.T) {
 	r.MessageID, r.GlobalPerDay = "m_3", 100
 	if o, _, _ := s.Reserve(ctx, r); o != NotActive {
 		t.Fatalf("suspended server reserved: %v", o)
+	}
+}
+
+func TestReserveDailyCapPriority(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	if err := s.CreateInstance(ctx, inst("inst_a", "a@x.org"), 2); err != nil {
+		t.Fatal(err)
+	}
+	r := reservation("m_1", "h_1", "original", t0)
+	if o, _, err := s.Reserve(ctx, r); err != nil || o != Reserved {
+		t.Fatalf("seed: %v %v", o, err)
+	}
+	if err := s.FinishSend(ctx, r.MessageID, true, t0); err != nil {
+		t.Fatal(err)
+	}
+	r.MessageID = "m_2"
+	r.GlobalPerDay, r.InstancePerDay, r.HandlePerDay = 1, 1, 1
+	if o, id, err := s.Reserve(ctx, r); err != nil || o != AlreadySent || id != "m_1" {
+		t.Fatalf("retry: %v %q %v", o, id, err)
+	}
+	r.ClientID = "new"
+	for _, want := range []Outcome{OverGlobalDay, OverInstanceDay, OverHandleDay} {
+		if o, _, err := s.Reserve(ctx, r); err != nil || o != want {
+			t.Fatalf("got %v %v, want %v", o, err, want)
+		}
+		if want == OverGlobalDay {
+			r.GlobalPerDay++
+		} else {
+			r.InstancePerDay++
+		}
+	}
+	if n, err := s.SentToday(ctx, r.InstanceID, r.At); err != nil || n != 1 {
+		t.Fatalf("used %d after rejections: %v", n, err)
+	}
+}
+
+func BenchmarkReserveDailyCaps(b *testing.B) {
+	for _, tc := range []struct {
+		name             string
+		global, instance int
+		want             Outcome
+	}{
+		{"global", 0, 0, OverGlobalDay}, {"instance", 1, 0, OverInstanceDay}, {"handle", 1, 1, OverHandleDay},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			ctx := context.Background()
+			s := open(b)
+			if err := s.CreateInstance(ctx, inst("inst_a", "a@x.org"), 2); err != nil {
+				b.Fatal(err)
+			}
+			r := reservation("m_1", "h_1", "", t0)
+			r.GlobalPerDay, r.InstancePerDay, r.HandlePerDay = tc.global, tc.instance, 0
+			b.ReportAllocs()
+			for b.Loop() {
+				if got, _, err := s.Reserve(ctx, r); err != nil || got != tc.want {
+					b.Fatalf("got %v %v, want %v", got, err, tc.want)
+				}
+			}
+		})
 	}
 }
 

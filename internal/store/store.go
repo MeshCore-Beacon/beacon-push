@@ -720,10 +720,10 @@ func release(ctx context.Context, tx *sql.Tx, messageID string) error {
 	return err
 }
 
-// releaseStale gives back the quota of pending sends older than PendingTimeout, whose outcome is unknown (the relay
+// releaseStale gives back the quota of pending sends at least PendingTimeout old, whose outcome is unknown (the relay
 // stopped or a send panicked). Their ids, if any, can be sent again.
 func releaseStale(ctx context.Context, tx *sql.Tx, now time.Time) error {
-	rows, err := tx.QueryContext(ctx, `SELECT message_id FROM send_log WHERE status = 'pending' AND at < ?`,
+	rows, err := tx.QueryContext(ctx, `SELECT message_id FROM send_log WHERE status = 'pending' AND at <= ?`,
 		Ms(now.Add(-PendingTimeout)))
 	if err != nil {
 		return err

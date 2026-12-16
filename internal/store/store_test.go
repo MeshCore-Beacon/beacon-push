@@ -377,13 +377,13 @@ func TestStalePendingSendsAreReleased(t *testing.T) {
 	if o, _, _ := s.Reserve(ctx, r); o != Reserved {
 		t.Fatalf("%v", o)
 	}
-	if err := s.Cleanup(ctx, t0.Add(time.Minute)); err != nil {
+	if err := s.Cleanup(ctx, t0.Add(PendingTimeout-time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := s.SentToday(ctx, "inst_a", t0); n != 1 {
 		t.Fatalf("a fresh pending send was released: %d", n)
 	}
-	if err := s.Cleanup(ctx, t0.Add(PendingTimeout+time.Second)); err != nil {
+	if err := s.Cleanup(ctx, t0.Add(PendingTimeout)); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := s.SentToday(ctx, "inst_a", t0); n != 0 {
@@ -399,7 +399,11 @@ func TestStalePendingSendsAreReleased(t *testing.T) {
 	if o, _, _ := s.Reserve(ctx, r); o != Reserved {
 		t.Fatalf("%v", o)
 	}
-	r.MessageID, r.At = "m_3", t0.Add(time.Hour+PendingTimeout+time.Second)
+	r.MessageID, r.At = "m_3", t0.Add(time.Hour+PendingTimeout-time.Millisecond)
+	if o, _, err := s.Reserve(ctx, r); err != nil || o != OverHandleDay {
+		t.Fatalf("one millisecond early: outcome %v, error %v", o, err)
+	}
+	r.At = t0.Add(time.Hour + PendingTimeout)
 	if o, _, _ := s.Reserve(ctx, r); o != Reserved {
 		t.Fatalf("the device's quota is still held by a stale send: %v", o)
 	}

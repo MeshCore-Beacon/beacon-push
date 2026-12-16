@@ -226,6 +226,29 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, inst store.Instanc
 		jobs = append(jobs, sendJob{i: i, item: item, ct: ct, handle: h})
 	}
 
+	s.dispatchJobs(ctx, b, jobs, results)
+
+	wait := 0
+	for _, res := range results {
+		wait = max(wait, res.RetryAfterSeconds)
+	}
+	if wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(wait))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
+func (s *Server) dispatchJobs(ctx context.Context, b *batch, jobs []sendJob, results []SendResult) {
+	// Validation and idempotency can leave even a large batch with at most one send.
+	if len(jobs) == 0 {
+		return
+	}
+	if len(jobs) == 1 {
+		j := jobs[0]
+		results[j.i] = s.sendSafely(ctx, b, j)
+		return
+	}
+
 	next := make(chan sendJob)
 	var wg sync.WaitGroup
 	for range min(s.sendWorkers, len(jobs)) {
@@ -242,15 +265,6 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, inst store.Instanc
 	}
 	close(next)
 	wg.Wait()
-
-	wait := 0
-	for _, res := range results {
-		wait = max(wait, res.RetryAfterSeconds)
-	}
-	if wait > 0 {
-		w.Header().Set("Retry-After", strconv.Itoa(wait))
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"results": results})
 }
 
 func (s *Server) bump(b *batch, field string) {
@@ -276,7 +290,7 @@ func (s *Server) storeFailed(b *batch, what string, err error) SendResult {
 	return SendResult{Status: StatusFailed}
 }
 
-// sendSafely is sendOne in a worker goroutine, where a panic would end the process: it fails only that item.
+// sendSafely confines a panic to one item, whether inline or in a worker.
 func (s *Server) sendSafely(ctx context.Context, b *batch, j sendJob) (res SendResult) {
 	defer func() {
 		if p := recover(); p != nil {

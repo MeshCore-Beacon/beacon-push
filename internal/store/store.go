@@ -647,11 +647,18 @@ func (s *Store) Reserve(ctx context.Context, r Reservation) (Outcome, string, er
 	}
 	day := Day(r.At)
 	var mine, all, toHandle int
+	// Check in decision order so a full broader quota skips narrower reads.
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(sent), 0) FROM usage_daily WHERE day = ?`, day).Scan(&all); err != nil {
+		return 0, "", err
+	}
+	if all >= r.GlobalPerDay {
+		return OverGlobalDay, "", nil
+	}
 	if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(sent), 0) FROM usage_daily WHERE instance_id = ? AND day = ?`, r.InstanceID, day).Scan(&mine); err != nil {
 		return 0, "", err
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(sent), 0) FROM usage_daily WHERE day = ?`, day).Scan(&all); err != nil {
-		return 0, "", err
+	if mine >= dayCap {
+		return OverInstanceDay, "", nil
 	}
 	y, m, d := r.At.UTC().Date()
 	since := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
@@ -659,12 +666,7 @@ func (s *Store) Reserve(ctx context.Context, r Reservation) (Outcome, string, er
 		r.Handle, Ms(since)).Scan(&toHandle); err != nil {
 		return 0, "", err
 	}
-	switch {
-	case all >= r.GlobalPerDay:
-		return OverGlobalDay, "", nil
-	case mine >= dayCap:
-		return OverInstanceDay, "", nil
-	case toHandle >= r.HandlePerDay:
+	if toHandle >= r.HandlePerDay {
 		return OverHandleDay, "", nil
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO send_log (message_id, instance_id, handle, at, size, ciphertext_sha256, status, client_id)

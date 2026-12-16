@@ -870,3 +870,50 @@ func TestTooLargeForTheProviderIsTooLarge(t *testing.T) {
 		t.Fatalf("a refused send counted: %d", n)
 	}
 }
+
+func busyCooldowns(now time.Time) *Server {
+	s := &Server{cool: make(map[string]time.Time, 10_004)}
+	for i := range 10_001 {
+		s.cool[fmt.Sprint(i)] = now.Add(time.Hour)
+	}
+	return s
+}
+
+func TestCooldownSweepKeepsPerHandleExpiry(t *testing.T) {
+	now := time.Unix(100, 0)
+	s := busyCooldowns(now)
+	s.cool["old"] = now
+	s.cool["unseen"] = now.Add(time.Second)
+	s.cool["used"] = now.Add(time.Second)
+	s.coolHandle("active", now.Add(time.Hour), now)
+	if _, ok := s.cool["old"]; ok {
+		t.Fatal("initial sweep kept expired handle")
+	}
+	later := now.Add(2 * time.Second)
+	if until := s.coolHandle("active", later.Add(time.Minute), later); !until.Equal(now.Add(time.Hour)) {
+		t.Fatal("shortened the active cooldown")
+	}
+	if _, ok := s.cool["unseen"]; !ok {
+		t.Fatal("fully rescanned the map after only two seconds")
+	}
+	if d := s.cooledFor("used", later); d > 0 {
+		t.Fatalf("expired handle still paused for %v", d)
+	}
+	s.coolHandle("next", now.Add(time.Hour), now.Add(time.Minute))
+	if _, ok := s.cool["unseen"]; ok {
+		t.Fatal("next sweep left an expired handle")
+	}
+	if d := s.cooledFor("0", now.Add(time.Minute)); d != 59*time.Minute {
+		t.Fatalf("active cooldown changed to %v", d)
+	}
+}
+
+func BenchmarkBusyCooldown(b *testing.B) {
+	now := time.Unix(100, 0)
+	s := busyCooldowns(now)
+	s.coolHandle("active", now.Add(time.Hour), now)
+	b.ReportAllocs()
+	for b.Loop() {
+		s.coolHandle("active", now.Add(time.Hour), now)
+	}
+}

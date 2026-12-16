@@ -114,8 +114,9 @@ type Server struct {
 	pauseMu sync.Mutex
 	pauses  map[string]*outage // provider -> its outage backoff
 
-	coolMu sync.Mutex
-	cool   map[string]time.Time // handle -> its provider throttled it until then
+	coolMu        sync.Mutex
+	nextCoolSweep time.Time
+	cool          map[string]time.Time // handle -> its provider throttled it until then
 }
 
 // outage is one provider's backoff: every send through it waits until pausedUntil.
@@ -248,7 +249,10 @@ func (s *Server) providerRecovered(provider string, now time.Time) {
 func (s *Server) coolHandle(handle string, until, now time.Time) time.Time {
 	s.coolMu.Lock()
 	defer s.coolMu.Unlock()
-	if len(s.cool) > 10_000 {
+	// A burst of live cooldowns can keep the map above the threshold.
+	// Limit full scans under the lock. cooledFor still checks each expiry.
+	if len(s.cool) > 10_000 && !now.Before(s.nextCoolSweep) {
+		s.nextCoolSweep = now.Add(time.Minute)
 		for h, t := range s.cool {
 			if !t.After(now) {
 				delete(s.cool, h)

@@ -113,6 +113,40 @@ func count(res []SendResult, status string) int {
 	return n
 }
 
+func TestDispatchOneReadyJobKeepsItemOrder(t *testing.T) {
+	h := newHarness(t)
+	id, auth := h.register("A", "a@example.org", "")
+	dev := h.handle(id, "tok")
+	res, _ := h.send(auth, SendItem{}, SendItem{Handle: dev.Handle, Ciphertext: ct}, SendItem{})
+	if len(res) != 3 || res[0].Status != StatusInvalid || res[1].Status != StatusOK || res[2].Status != StatusInvalid {
+		t.Fatalf("out of order results: %+v", res)
+	}
+	if got := len(h.push.messages()); got != 1 {
+		t.Fatalf("sent %d items, want 1", got)
+	}
+}
+
+// Isolate dispatch overhead from storage and provider I/O.
+func BenchmarkDispatchJobs(b *testing.B) {
+	for _, count := range []int{0, 1, 4} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			s := &Server{sendWorkers: SendWorkers}
+			state := &batch{}
+			state.stop.Store(true)
+			jobs := make([]sendJob, count)
+			for i := range jobs {
+				jobs[i].i = i
+			}
+			results := make([]SendResult, count)
+			ctx := context.Background()
+			b.ReportAllocs()
+			for b.Loop() {
+				s.dispatchJobs(ctx, state, jobs, results)
+			}
+		})
+	}
+}
+
 func TestBatchSendsConcurrently(t *testing.T) {
 	h := newHarness(t)
 	id, auth := h.register("A", "a@example.org", "")

@@ -425,9 +425,9 @@ func (s *Server) sendOne(ctx context.Context, b *batch, j sendJob) SendResult {
 func (s *Server) finishSend(b *batch, msgID string, ok bool) error {
 	ctx, cancel := context.WithTimeout(b.db, finishSendTimeout)
 	defer cancel()
-	var err error
-	for attempt := 1; attempt <= 3; attempt++ {
-		if err = s.store.FinishSend(ctx, msgID, ok, s.now()); err == nil || errors.Is(err, store.ErrNotFound) {
+	for attempt := 1; ; attempt++ {
+		err := s.store.FinishSend(ctx, msgID, ok, s.now())
+		if err == nil || errors.Is(err, store.ErrNotFound) || attempt == 3 {
 			return err
 		}
 		select {
@@ -436,7 +436,6 @@ func (s *Server) finishSend(b *batch, msgID string, ok bool) error {
 			return err
 		}
 	}
-	return err
 }
 
 // unregistered revokes a handle its provider no longer knows, unless the app refreshed or registered it again

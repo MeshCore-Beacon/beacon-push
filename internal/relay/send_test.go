@@ -32,6 +32,27 @@ func TestValidTokenTakesOnlyFCMCharacters(t *testing.T) {
 	}
 }
 
+func TestFinishSendWaitsOnlyBetweenAttempts(t *testing.T) {
+	h := newHarness(t)
+	if err := h.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		attempts := 0
+		h.relay.now = func() time.Time {
+			attempts++
+			return time.Now()
+		}
+		if err := h.relay.finishSend(&batch{db: context.Background()}, "id", true); err == nil {
+			t.Fatal("expected the store error")
+		}
+		if elapsed := time.Since(start); attempts != 3 || elapsed != 300*time.Millisecond {
+			t.Fatalf("got %d attempts over %v, want 3 over 300ms", attempts, elapsed)
+		}
+	})
+}
+
 func TestTTLOverflowIsInvalid(t *testing.T) {
 	h := newHarness(t)
 	id, auth := h.register("A", "a@example.org", "")
@@ -870,25 +891,4 @@ func TestTooLargeForTheProviderIsTooLarge(t *testing.T) {
 	if n, _ := h.store.SentToday(context.Background(), id, h.clock.now()); n != 0 {
 		t.Fatalf("a refused send counted: %d", n)
 	}
-}
-
-func TestFinishSendWaitsOnlyBetweenAttempts(t *testing.T) {
-	h := newHarness(t)
-	if err := h.store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	synctest.Test(t, func(t *testing.T) {
-		start := time.Now()
-		attempts := 0
-		h.relay.now = func() time.Time {
-			attempts++
-			return time.Now()
-		}
-		if err := h.relay.finishSend(&batch{db: context.Background()}, "id", true); err == nil {
-			t.Fatal("expected the store error")
-		}
-		if elapsed := time.Since(start); attempts != 3 || elapsed != 300*time.Millisecond {
-			t.Fatalf("got %d attempts over %v, want 3 over 300ms", attempts, elapsed)
-		}
-	})
 }

@@ -287,6 +287,12 @@ func (s *Server) sendSafely(ctx context.Context, b *batch, j sendJob) (res SendR
 	return s.sendOne(ctx, b, j)
 }
 
+func (s *Server) sendToProvider(ctx context.Context, message push.Message) error {
+	ctx, cancel := context.WithTimeout(ctx, s.sendLimit)
+	defer cancel()
+	return s.push.Send(ctx, message)
+}
+
 // sendOne reserves quota for one item, hands it to the push provider and records the answer.
 func (s *Server) sendOne(ctx context.Context, b *batch, j sendJob) SendResult {
 	inst, h := b.inst, j.handle
@@ -364,14 +370,12 @@ func (s *Server) sendOne(ctx context.Context, b *batch, j sendJob) SendResult {
 		collapse = inst.ID + ":" + j.item.CollapseKey
 	}
 	// Not cancelled with the request, which would leave the outcome unknown, but bounded as a whole.
-	sctx, scancel := context.WithTimeout(b.db, s.sendLimit)
-	err = s.push.Send(sctx, push.Message{
+	err = s.sendToProvider(b.db, push.Message{
 		Platform: h.Platform, Token: h.Token, APNsEnv: h.APNsEnv,
 		Data: map[string]string{"v": "1", "pushId": inst.ID, "serverName": inst.Name, "messageId": msgID,
 			"ct": base64.StdEncoding.EncodeToString(j.ct)},
 		CollapseKey: collapse, TTL: ttl, AlertTitle: inst.Name, AlertBody: "New alert",
 	})
-	scancel()
 	if ferr := s.finishSend(b, msgID, err == nil); ferr != nil {
 		s.log.Error("send outcome not recorded", "component", "relay", "push_id", inst.ID, "err", ferr)
 		if err == nil {

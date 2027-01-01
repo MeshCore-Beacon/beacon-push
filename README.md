@@ -4,8 +4,11 @@ Push notification relay for self-hosted Beacon servers. Apple and Google only
 let an app's publisher send it push notifications, so a self-hosted
 [beacon-server](https://github.com/MeshCore-Beacon/beacon-server) cannot reach
 the Beacon mobile app directly. beacon-push is the small service the Beacon
-project runs at `https://push.meshcorebeacon.ca` that does it for them. Every
+project runs at `https://push.mcbeacon.net` that does it for them. Every
 server, the project's own included, sends its push alerts through it.
+
+See [Set up push alerts](https://mcbeacon.net/admin/features/alerts/#push) for server configuration
+and [Push relay](https://mcbeacon.net/project/push-relay/) for relay deployment.
 
 ## How it fits
 
@@ -14,7 +17,7 @@ beacon-server ──HTTPS──> beacon-push ──APNs──> iPhone
                                      └──FCM───> Android phone
 ```
 
-1. A server operator registers at `https://push.meshcorebeacon.ca/register`
+1. A server operator registers at `https://push.mcbeacon.net/register`
    and gets a **Push ID** and a **Push secret**.
 2. The operator turns push on in beacon-server's config
    (`alerts.push.enabled`, `alerts.push.id`, and `BEACON_PUSH_SECRET`).

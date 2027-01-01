@@ -77,7 +77,7 @@ func Load(getenv func(string) string) (Config, error) {
 	raw := strings.TrimRight(strings.TrimSpace(getenv("PUSH_PUBLIC_URL")), "/")
 	u, err := url.Parse(raw)
 	if raw == "" || err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-		return Config{}, errors.New("PUSH_PUBLIC_URL must be the relay's base URL, e.g. https://push.meshcorebeacon.ca")
+		return Config{}, errors.New("PUSH_PUBLIC_URL must be the relay's base URL, e.g. https://push.mcbeacon.net")
 	}
 	if u.Scheme != "https" && !(c.DevMode && u.Scheme == "http") {
 		return Config{}, errors.New("PUSH_PUBLIC_URL must be https")

@@ -12,7 +12,7 @@ func env(m map[string]string) func(string) string { return func(k string) string
 
 func prod() map[string]string {
 	return map[string]string{
-		"PUSH_PUBLIC_URL":           "https://push.meshcorebeacon.ca/",
+		"PUSH_PUBLIC_URL":           "https://push.mcbeacon.net/",
 		"PUSH_FIREBASE_CREDENTIALS": "/run/secrets/firebase.json",
 		"PUSH_APNS_KEY":             "/run/secrets/apns.p8",
 		"PUSH_APNS_KEY_ID":          "ABC123DEFG",
@@ -28,7 +28,7 @@ func TestLoadProduction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.PublicURL.String() != "https://push.meshcorebeacon.ca" || c.ListenAddr != ":8080" || c.SMTPPort != 587 || !c.SMTPStartTLS ||
+	if c.PublicURL.String() != "https://push.mcbeacon.net" || c.ListenAddr != ":8080" || c.SMTPPort != 587 || !c.SMTPStartTLS ||
 		c.DatabasePath != "/data/beacon-push.db" || c.DevMode || c.TrustProxy || c.APNsKey != "/run/secrets/apns.p8" ||
 		c.APNsKeyID != "ABC123DEFG" || c.APNsTeamID != "TEAM123456" || c.APNsTopic != "meshcorebeacon.app" {
 		t.Fatalf("%+v", c)
@@ -53,7 +53,7 @@ func TestLoadRefusesIncompleteProduction(t *testing.T) {
 		}
 	}
 	for key, val := range map[string]string{
-		"PUSH_PUBLIC_URL":   "http://push.meshcorebeacon.ca",
+		"PUSH_PUBLIC_URL":   "http://push.mcbeacon.net",
 		"PUSH_SMTP_PORT":    "70000",
 		"PUSH_DEV_MODE":     "maybe",
 		"PUSH_ADMIN_EMAIL":  "not an address",
@@ -68,7 +68,7 @@ func TestLoadRefusesIncompleteProduction(t *testing.T) {
 		}
 	}
 	m := prod()
-	m["PUSH_PUBLIC_URL"] = "https://push.meshcorebeacon.ca/sub"
+	m["PUSH_PUBLIC_URL"] = "https://push.mcbeacon.net/sub"
 	if _, err := Load(env(m)); err == nil {
 		t.Error("a path in PUSH_PUBLIC_URL must be refused")
 	}
